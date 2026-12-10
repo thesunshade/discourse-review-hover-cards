@@ -136,7 +136,7 @@ export default {
         .replace(/([A-Z])/g, " $1")
         .trim();
 
-      const label = postNumber === 1 ? type.replace("Post", "Topic") : type;
+      const label = postNumber === 1 ? type.replace("📄 Post", "💡 Topic") : type;
 
       const status = STATUS_MAP[item.status] || String(item.status ?? "");
       const date = item.created_at ? new Date(item.created_at).toLocaleDateString() : "";
@@ -156,7 +156,7 @@ export default {
         ${rawExcerpt ? `<div class="rhc-excerpt">${esc(rawExcerpt)}</div>` : ""}
         <div class="rhc-meta">
           <span>${esc(date)}</span>
-          <span>${esc(status)}</span>
+          <span><b>${esc(status)}</b></span>
         </div>
       `;
 
