@@ -1,5 +1,19 @@
 import { ajax } from "discourse/lib/ajax";
 
+const FLAG_REASONS = {
+  3: "Off-Topic",
+  4: "Inappropriate",
+  6: "Spam",
+};
+
+const STATUS_MAP = {
+  0: "pending",
+  1: "approved",
+  2: "rejected",
+  3: "ignored",
+  4: "deleted",
+};
+
 export default {
   name: "review-hover-cards",
 
@@ -7,9 +21,7 @@ export default {
     let tooltip = null;
     let showTimer = null;
     let hideTimer = null;
-    const itemCache = new Map();
-    const topicCache = new Map();
-    const userCache = new Map();
+    const cache = new Map();
     const delay = 300;
 
     function ensureTooltip() {
@@ -53,44 +65,64 @@ export default {
     }
 
     function excerpt(raw, max) {
-      max = max || 200;
-      const text = raw
-        .replace(/>[^\n]*\n/g, " ") // blockquotes
-        .replace(/[#*_~`\[\]()>-]/g, " ") // markdown chars
-        .replace(/:[a-z_]+:/g, "") // emoji shortcodes
+      max = max || 250;
+      const text = (raw || "")
+        .replace(/>[^\n]*\n/g, " ")
+        .replace(/[#*_~`\[\]()>-]/g, " ")
+        .replace(/:[a-z_]+:/g, "")
         .replace(/\s+/g, " ")
         .trim();
       return text.length > max ? text.slice(0, max).trim() + "…" : text;
     }
 
-    async function fetchItem(id) {
-      if (itemCache.has(id)) return itemCache.get(id);
-      const r = await ajax(`/review/${id}.json`);
-      if (r.reviewable) itemCache.set(id, r.reviewable);
-      return r.reviewable;
+    async function fetchAll(id) {
+      if (cache.has(id)) return cache.get(id);
+
+      const item = (await ajax(`/review/${id}.json`)).reviewable;
+      if (!item) return null;
+
+      const [topic, postAuthor, flagger] = await Promise.all([fetchTopic(item.topic_id), fetchUser(item.target_created_by_id), fetchUser(item.created_by_id)]);
+
+      // Try to get flag reason from the post's actions_summary
+      let flagReason = "";
+      if (item.target_id) {
+        try {
+          const post = await ajax(`/posts/${item.target_id}.json`);
+          const actedFlags = (post.actions_summary || []).filter(a => a.acted && FLAG_REASONS[a.id]);
+          if (actedFlags.length) {
+            flagReason = actedFlags.map(a => FLAG_REASONS[a.id]).join(", ");
+          }
+        } catch {
+          // non-critical
+        }
+      }
+
+      const data = { item, topic, postAuthor, flagger, flagReason };
+      cache.set(id, data);
+      return data;
     }
 
     async function fetchTopic(topicId) {
-      if (topicCache.has(topicId)) return topicCache.get(topicId);
-      const r = await ajax(`/t/${topicId}.json`);
-      topicCache.set(topicId, r.title || "");
-      return r.title || "";
-    }
-
-    async function fetchUser(userId) {
-      if (!userId) return null;
-      if (userCache.has(userId)) return userCache.get(userId);
       try {
-        const r = await ajax(`/users/${userId}.json`);
-        const name = r.user?.username || null;
-        userCache.set(userId, name);
-        return name;
+        const r = await ajax(`/t/${topicId}.json`);
+        return r.title || "";
       } catch {
-        return null;
+        return "";
       }
     }
 
-    function renderCard(item, topicTitle, author, flagger, rect) {
+    async function fetchUser(userId) {
+      if (!userId) return "";
+      try {
+        const r = await ajax(`/users/${userId}.json`);
+        return r.user?.username || "";
+      } catch {
+        return "";
+      }
+    }
+
+    function render(data, rect) {
+      const { item, topic, postAuthor, flagger, flagReason } = data;
       const tt = ensureTooltip();
 
       const type = (item.type || "Review")
@@ -98,27 +130,21 @@ export default {
         .replace(/([A-Z])/g, " $1")
         .trim();
 
-      const statusMap = {
-        0: "pending",
-        1: "approved",
-        2: "rejected",
-        3: "ignored",
-        4: "deleted",
-      };
-      const status = statusMap[item.status] || String(item.status ?? "");
-
+      const status = STATUS_MAP[item.status] || String(item.status ?? "");
       const date = item.created_at ? new Date(item.created_at).toLocaleDateString() : "";
-
-      const rawExcerpt = item.raw ? excerpt(item.raw) : "";
+      const rawExcerpt = excerpt(item.raw);
 
       tt.innerHTML = `
         <div class="rhc-header">
           <span class="rhc-type">${esc(type)}</span>
           <span class="rhc-id">#${item.id}</span>
         </div>
-        ${topicTitle ? `<div class="rhc-title">${esc(topicTitle)}</div>` : ""}
-        ${flagger ? `<div class="rhc-row"><strong>Flagged by</strong> ${esc(flagger)}</div>` : ""}
-        ${author ? `<div class="rhc-row"><strong>Post by</strong> ${esc(author)}</div>` : ""}
+        ${topic ? `<div class="rhc-title">${esc(topic)}</div>` : ""}
+        ${flagReason ? `<div class="rhc-reason">Flagged as: ${esc(flagReason)}</div>` : ""}
+        <div class="rhc-people">
+          ${postAuthor ? `<span class="rhc-row"><strong>Post:</strong> ${esc(postAuthor)}</span>` : ""}
+          ${flagger ? `<span class="rhc-row"><strong>Flagged by:</strong> ${esc(flagger)}</span>` : ""}
+        </div>
         ${rawExcerpt ? `<div class="rhc-excerpt">${esc(rawExcerpt)}</div>` : ""}
         <div class="rhc-meta">
           <span>${esc(date)}</span>
@@ -143,12 +169,8 @@ export default {
 
       showTimer = setTimeout(async () => {
         try {
-          const item = await fetchItem(id);
-          if (!item) return;
-
-          const [title, author, flagger] = await Promise.all([fetchTopic(item.topic_id), fetchUser(item.target_created_by_id), fetchUser(item.created_by_id)]);
-
-          renderCard(item, title, author, flagger, rect);
+          const data = await fetchAll(id);
+          if (data) render(data, rect);
         } catch (err) {
           console.error("[review-hover]", err);
         }
