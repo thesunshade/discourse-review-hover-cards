@@ -86,21 +86,24 @@ export default {
       const [topic, postAuthor, flagger] = await Promise.all([fetchTopic(item.topic_id), fetchUser(item.target_created_by_id), fetchUser(item.created_by_id)]);
 
       let flagReason = "";
+      let postNumber = null;
+
       if (item.target_id) {
         try {
           const post = await ajax(`/posts/${item.target_id}.json`);
-          console.log("[review-hover] actions:", JSON.stringify(post.actions_summary, null, 2));
           postNumber = post.post_number;
+          console.log("[review-hover] post_number:", postNumber);
+          console.log("[review-hover] actions:", JSON.stringify(post.actions_summary, null, 2));
           const actedFlags = (post.actions_summary || []).filter(a => a.acted && FLAG_REASONS[a.id]);
           if (actedFlags.length) {
             flagReason = actedFlags.map(a => FLAG_REASONS[a.id]).join(", ");
           }
-        } catch {
-          // non-critical
+        } catch (err) {
+          console.log("[review-hover] post fetch failed:", err);
         }
       }
 
-      const data = { item, topic, postAuthor, flagger, flagReason };
+      const data = { item, topic, postAuthor, flagger, flagReason, postNumber };
       cache.set(id, data);
       return data;
     }
@@ -125,14 +128,15 @@ export default {
     }
 
     function render(data, rect) {
-      const { item, topic, postAuthor, flagger, flagReason } = data;
+      const { item, topic, postAuthor, flagger, flagReason, postNumber } = data;
       const tt = ensureTooltip();
 
       const type = (item.type || "Review")
         .replace("Reviewable", "")
         .replace(/([A-Z])/g, " $1")
         .trim();
-      const label = data.postNumber === 1 ? type.replace("Post", "Topic") : type;
+
+      const label = postNumber === 1 ? type.replace("Post", "Topic") : type;
 
       const status = STATUS_MAP[item.status] || String(item.status ?? "");
       const date = item.created_at ? new Date(item.created_at).toLocaleDateString() : "";
@@ -143,7 +147,7 @@ export default {
           <span class="rhc-type">${esc(label)}</span>
           <span class="rhc-id">#${item.id}</span>
         </div>
-        ${topic ? `<div class="rhc-title">Title: ${esc(topic)}</div>` : ""}
+        ${topic ? `<div class="rhc-title">${esc(topic)}</div>` : ""}
         ${flagReason ? `<div class="rhc-reason">Flagged as: ${esc(flagReason)}</div>` : ""}
         <div class="rhc-people">
           ${postAuthor ? `<span class="rhc-row"><strong>Post:</strong> ${esc(postAuthor)}</span>` : ""}
