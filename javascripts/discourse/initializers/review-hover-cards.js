@@ -7,6 +7,7 @@ export default {
     let tooltip = null;
     let showTimer = null;
     let hideTimer = null;
+    const cache = new Map();
     const delay = 300;
 
     function ensureTooltip() {
@@ -21,6 +22,8 @@ export default {
     function positionTooltip(rect) {
       const tt = ensureTooltip();
       tt.style.display = "block";
+      tt.style.left = "0px";
+      tt.style.top = "0px";
 
       requestAnimationFrame(() => {
         const ttW = tt.offsetWidth;
@@ -48,46 +51,58 @@ export default {
       return match ? match[1] : null;
     }
 
-    // ---------- STEP 1: hardcoded popup (no API) ----------
-    // This proves the CSS + positioning work before we debug the data
-    function showTestCard(id, rect) {
+    async function fetchReviewable(id) {
+      if (cache.has(id)) return cache.get(id);
+      const result = await ajax(`/review/${id}.json`);
+      const item = result.reviewable;
+      if (item) cache.set(id, item);
+      return item;
+    }
+
+    function esc(s) {
+      const d = document.createElement("div");
+      d.textContent = s || "";
+      return d.innerHTML;
+    }
+
+    function renderCard(item, rect) {
       const tt = ensureTooltip();
+
+      const type = (item.type || "Review")
+        .replace("Reviewable", "")
+        .replace(/([A-Z])/g, " $1")
+        .trim();
+
+      const reasons = (item.reviewable_scores || [])
+        .map(s => (s.reason || "").replace(/_/g, " "))
+        .filter(Boolean)
+        .join(", ");
+
+      const statusMap = { 0: "pending", 1: "approved", 2: "rejected", 3: "ignored", 4: "deleted" };
+      const status = statusMap[item.status] || String(item.status ?? "");
+
+      const date = item.created_at ? new Date(item.created_at).toLocaleDateString() : "";
+
+      const title = item.topic?.title || "(no title)";
+
       tt.innerHTML = `
         <div class="rhc-header">
-          <span class="rhc-type">TEST</span>
-          <span class="rhc-id">#${id}</span>
+          <span class="rhc-type">${esc(type)}</span>
+          <span class="rhc-id">#${item.id}</span>
         </div>
-        <div class="rhc-title">This is a hardcoded popup</div>
-        <div class="rhc-reason">If you can see this, the card works.</div>
+        <div class="rhc-title">${esc(title)}</div>
+        ${reasons ? `<div class="rhc-reason">${esc(reasons)}</div>` : ""}
+        <div class="rhc-meta">
+          <span>${esc(date)}</span>
+          <span>${esc(status)}</span>
+        </div>
       `;
+
       positionTooltip(rect);
     }
 
-    // ---------- STEP 2: real data ----------
-    async function showRealCard(id, rect) {
-      try {
-        const result = await ajax(`/review/${id}.json`);
-        console.log("[review-hover] API response:", JSON.stringify(result, null, 2));
-
-        const item = result.reviewable;
-        if (!item) {
-          console.log("[review-hover] no .reviewable key in response");
-          return;
-        }
-
-        const tt = ensureTooltip();
-        tt.innerHTML = `
-          <div class="rhc-header">
-            <span class="rhc-type">${item.type || "Review"}</span>
-            <span class="rhc-id">#${item.id}</span>
-          </div>
-          <div class="rhc-title">${item.topic?.title || "(no title found)"}</div>
-          <div class="rhc-reason">status: ${item.status}</div>
-        `;
-        positionTooltip(rect);
-      } catch (err) {
-        console.error("[review-hover] API call failed:", err);
-      }
+    function hide() {
+      if (tooltip) tooltip.style.display = "none";
     }
 
     document.addEventListener("mouseover", e => {
@@ -98,27 +113,24 @@ export default {
       clearTimeout(showTimer);
       const rect = e.target.closest("a").getBoundingClientRect();
 
-      showTimer = setTimeout(() => {
-        // Flip between these two lines:
-        showTestCard(id, rect);
-        // showRealCard(id, rect);
+      showTimer = setTimeout(async () => {
+        try {
+          const item = await fetchReviewable(id);
+          if (item) {
+            renderCard(item, rect);
+          }
+        } catch (err) {
+          console.error("[review-hover]", err);
+        }
       }, delay);
     });
 
     document.addEventListener("mouseout", e => {
       if (!getReviewId(e.target)) return;
       clearTimeout(showTimer);
-      hideTimer = setTimeout(() => {
-        if (tooltip) tooltip.style.display = "none";
-      }, 200);
+      hideTimer = setTimeout(hide, 200);
     });
 
-    window.addEventListener(
-      "scroll",
-      () => {
-        if (tooltip) tooltip.style.display = "none";
-      },
-      { passive: true },
-    );
+    window.addEventListener("scroll", hide, { passive: true });
   },
 };
