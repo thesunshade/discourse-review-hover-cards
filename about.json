@@ -1,5 +1,6 @@
 {
     "name": "Review Hover Cards",
+    "component": true,
     "about_url": null,
     "license_url": null,
     "theme_version": "0.1.0",
