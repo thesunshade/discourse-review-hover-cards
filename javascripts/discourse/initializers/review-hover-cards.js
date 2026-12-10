@@ -1,171 +1,124 @@
-import { withPluginApi } from "discourse/lib/plugin-api";
 import { ajax } from "discourse/lib/ajax";
 
 export default {
   name: "review-hover-cards",
 
-  initialize(container) {
-    const siteSettings = container.lookup("service:site-settings");
+  initialize() {
+    let tooltip = null;
+    let showTimer = null;
+    let hideTimer = null;
+    const delay = 300;
 
-    // Only staff can see review items, no point loading this for everyone
-    const currentUser = container.lookup("service:current-user");
-    if (!currentUser?.staff) return;
+    function ensureTooltip() {
+      if (tooltip && document.body.contains(tooltip)) return tooltip;
+      tooltip = document.createElement("div");
+      tooltip.className = "review-hover-card";
+      tooltip.style.display = "none";
+      document.body.appendChild(tooltip);
+      return tooltip;
+    }
 
-    withPluginApi("1.26.0", api => {
-      const delay = siteSettings.review_hover_cards_hover_delay_ms || 300;
-      const maxLen = siteSettings.review_hover_cards_max_excerpt_length || 300;
+    function positionTooltip(rect) {
+      const tt = ensureTooltip();
+      tt.style.display = "block";
 
-      let tooltip = null;
-      let showTimer = null;
-      let hideTimer = null;
-      const cache = new Map();
-
-      function ensureTooltip() {
-        if (tooltip) return tooltip;
-        tooltip = document.createElement("div");
-        tooltip.classList.add("review-hover-card");
-        tooltip.style.display = "none";
-        document.body.appendChild(tooltip);
-        return tooltip;
-      }
-
-      function positionTooltip(rect) {
-        const tt = ensureTooltip();
-        const margin = 8;
-        let top = rect.bottom + margin;
+      requestAnimationFrame(() => {
+        const ttW = tt.offsetWidth;
+        const ttH = tt.offsetHeight;
         let left = rect.left;
+        let top = rect.bottom + 8;
 
-        // keep within viewport
-        requestAnimationFrame(() => {
-          const ttRect = tt.getBoundingClientRect();
-          if (left + ttRect.width > window.innerWidth - margin) {
-            left = window.innerWidth - ttRect.width - margin;
-          }
-          if (top + ttRect.height > window.innerHeight - margin) {
-            top = rect.top - ttRect.height - margin;
-          }
-          tt.style.left = `${left}px`;
-          tt.style.top = `${top}px`;
-        });
+        if (left + ttW > window.innerWidth - 8) {
+          left = window.innerWidth - ttW - 8;
+        }
+        if (top + ttH > window.innerHeight - 8) {
+          top = rect.top - ttH - 8;
+        }
 
-        tt.style.display = "block";
-      }
+        tt.style.left = `${left}px`;
+        tt.style.top = `${top}px`;
+      });
+    }
 
-      function hideTooltip() {
-        if (tooltip) tooltip.style.display = "none";
-      }
+    function getReviewId(el) {
+      const a = el?.closest?.("a");
+      if (!a) return null;
+      const href = a.getAttribute("href") || "";
+      const match = href.match(/\/review\/(\d+)/);
+      return match ? match[1] : null;
+    }
 
-      function renderCard(item, linkRect) {
+    // ---------- STEP 1: hardcoded popup (no API) ----------
+    // This proves the CSS + positioning work before we debug the data
+    function showTestCard(id, rect) {
+      const tt = ensureTooltip();
+      tt.innerHTML = `
+        <div class="rhc-header">
+          <span class="rhc-type">TEST</span>
+          <span class="rhc-id">#${id}</span>
+        </div>
+        <div class="rhc-title">This is a hardcoded popup</div>
+        <div class="rhc-reason">If you can see this, the card works.</div>
+      `;
+      positionTooltip(rect);
+    }
+
+    // ---------- STEP 2: real data ----------
+    async function showRealCard(id, rect) {
+      try {
+        const result = await ajax(`/review/${id}.json`);
+        console.log("[review-hover] API response:", JSON.stringify(result, null, 2));
+
+        const item = result.reviewable;
+        if (!item) {
+          console.log("[review-hover] no .reviewable key in response");
+          return;
+        }
+
         const tt = ensureTooltip();
-        const created = item.created_at ? new Date(item.created_at).toLocaleDateString() : "";
-
-        const excerpt = item.reviewable_scores?.[0]?.reviewed_by ? "" : "";
-
-        let flaggedContent = "";
-        if (item.updated_at) {
-          // The API returns the associated post/topic under different keys
-          // depending on reviewable type — grab what we can
-          flaggedContent = item.reviewable_content?.path ? "" : "";
-        }
-
-        // Try to get a text preview from the topic/post info
-        let previewText = "";
-        if (item.topic) {
-          previewText = item.topic.title || "";
-        }
-
-        let reason = "";
-        if (item.reviewable_scores?.length) {
-          const reasons = item.reviewable_scores.map(s => s.reason?.replace(/_/g, " ")).filter(Boolean);
-          if (reasons.length) reason = reasons.join(", ");
-        }
-
-        const typeLabel = item.type
-          ? item.type
-              .replace("Reviewable", "")
-              .replace(/([A-Z])/g, " $1")
-              .trim()
-          : "Review Item";
-
         tt.innerHTML = `
           <div class="rhc-header">
-            <span class="rhc-type">${escapeHtml(typeLabel)}</span>
+            <span class="rhc-type">${item.type || "Review"}</span>
             <span class="rhc-id">#${item.id}</span>
           </div>
-          ${previewText ? `<div class="rhc-title">${escapeHtml(previewText)}</div>` : ""}
-          ${reason ? `<div class="rhc-reason">Reason: ${escapeHtml(reason)}</div>` : ""}
-          ${item.category ? `<div class="rhc-category">${escapeHtml(item.category.name || "")}</div>` : ""}
-          <div class="rhc-meta">
-            ${created ? `<span>${created}</span>` : ""}
-            <span class="rhc-status">${escapeHtml(item.status?.toString() || "")}</span>
-          </div>
+          <div class="rhc-title">${item.topic?.title || "(no title found)"}</div>
+          <div class="rhc-reason">status: ${item.status}</div>
         `;
-
-        positionTooltip(linkRect);
+        positionTooltip(rect);
+      } catch (err) {
+        console.error("[review-hover] API call failed:", err);
       }
+    }
 
-      function escapeHtml(str) {
-        const d = document.createElement("div");
-        d.textContent = str || "";
-        return d.innerHTML;
-      }
+    document.addEventListener("mouseover", e => {
+      const id = getReviewId(e.target);
+      if (!id) return;
 
-      async function fetchReviewable(id) {
-        if (cache.has(id)) return cache.get(id);
-        try {
-          const result = await ajax(`/review/${id}.json`);
-          cache.set(id, result.reviewable);
-          return result.reviewable;
-        } catch {
-          return null;
-        }
-      }
+      clearTimeout(hideTimer);
+      clearTimeout(showTimer);
+      const rect = e.target.closest("a").getBoundingClientRect();
 
-      // Use event delegation so we catch dynamically rendered links too
-      function getReviewId(link) {
-        const match = link?.href?.match(/\/review\/(\d+)/);
-        return match ? parseInt(match[1], 10) : null;
-      }
-
-      document.addEventListener(
-        "mouseenter",
-        async e => {
-          const link = e.target.closest?.("a");
-          if (!link) return;
-          const id = getReviewId(link);
-          if (!id) return;
-
-          clearTimeout(hideTimer);
-          showTimer = setTimeout(async () => {
-            const item = await fetchReviewable(id);
-            if (item && tooltip?.style.display !== "none") {
-              renderCard(item, link.getBoundingClientRect());
-            } else if (item) {
-              renderCard(item, link.getBoundingClientRect());
-            }
-          }, delay);
-        },
-        true,
-      );
-
-      document.addEventListener(
-        "mouseleave",
-        e => {
-          const link = e.target.closest?.("a");
-          if (!link) return;
-          if (!getReviewId(link)) return;
-
-          clearTimeout(showTimer);
-          hideTimer = setTimeout(hideTooltip, 200);
-        },
-        true,
-      );
-
-      // Keep tooltip visible when hovering into it
-      api.onAppEvent("document:click", () => hideTooltip());
-
-      // Also hide on scroll so it doesn't float in a weird spot
-      window.addEventListener("scroll", hideTooltip, { passive: true });
+      showTimer = setTimeout(() => {
+        // Flip between these two lines:
+        showTestCard(id, rect);
+        // showRealCard(id, rect);
+      }, delay);
     });
+
+    document.addEventListener("mouseout", e => {
+      if (!getReviewId(e.target)) return;
+      clearTimeout(showTimer);
+      hideTimer = setTimeout(() => {
+        if (tooltip) tooltip.style.display = "none";
+      }, 200);
+    });
+
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (tooltip) tooltip.style.display = "none";
+      },
+      { passive: true },
+    );
   },
 };
