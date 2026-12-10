@@ -53,3 +53,23 @@
         font-size: var(--font-down-2);
     }
 }
+
+
+
+
+.review-hover-card .rhc-row {
+    color: var(--primary-high);
+    margin-bottom: 3px;
+}
+
+.review-hover-card .rhc-excerpt {
+    margin-top: 6px;
+    padding: 6px 8px;
+    background: var(--primary-very-low);
+    border-left: 3px solid var(--primary-low);
+    border-radius: 0 4px 4px 0;
+    font-size: var(--font-down-2);
+    color: var(--primary-high);
+    max-height: 6rem;
+    overflow: hidden;
+}

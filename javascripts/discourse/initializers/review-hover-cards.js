@@ -7,7 +7,9 @@ export default {
     let tooltip = null;
     let showTimer = null;
     let hideTimer = null;
-    const cache = new Map();
+    const itemCache = new Map();
+    const topicCache = new Map();
+    const userCache = new Map();
     const delay = 300;
 
     function ensureTooltip() {
@@ -30,14 +32,8 @@ export default {
         const ttH = tt.offsetHeight;
         let left = rect.left;
         let top = rect.bottom + 8;
-
-        if (left + ttW > window.innerWidth - 8) {
-          left = window.innerWidth - ttW - 8;
-        }
-        if (top + ttH > window.innerHeight - 8) {
-          top = rect.top - ttH - 8;
-        }
-
+        if (left + ttW > window.innerWidth - 8) left = window.innerWidth - ttW - 8;
+        if (top + ttH > window.innerHeight - 8) top = rect.top - ttH - 8;
         tt.style.left = `${left}px`;
         tt.style.top = `${top}px`;
       });
@@ -46,17 +42,8 @@ export default {
     function getReviewId(el) {
       const a = el?.closest?.("a");
       if (!a) return null;
-      const href = a.getAttribute("href") || "";
-      const match = href.match(/\/review\/(\d+)/);
+      const match = (a.getAttribute("href") || "").match(/\/review\/(\d+)/);
       return match ? match[1] : null;
-    }
-
-    async function fetchReviewable(id) {
-      if (cache.has(id)) return cache.get(id);
-      const result = await ajax(`/review/${id}.json`);
-      const item = result.reviewable;
-      if (item) cache.set(id, item);
-      return item;
     }
 
     function esc(s) {
@@ -65,7 +52,45 @@ export default {
       return d.innerHTML;
     }
 
-    function renderCard(item, rect) {
+    function excerpt(raw, max) {
+      max = max || 200;
+      const text = raw
+        .replace(/>[^\n]*\n/g, " ") // blockquotes
+        .replace(/[#*_~`\[\]()>-]/g, " ") // markdown chars
+        .replace(/:[a-z_]+:/g, "") // emoji shortcodes
+        .replace(/\s+/g, " ")
+        .trim();
+      return text.length > max ? text.slice(0, max).trim() + "…" : text;
+    }
+
+    async function fetchItem(id) {
+      if (itemCache.has(id)) return itemCache.get(id);
+      const r = await ajax(`/review/${id}.json`);
+      if (r.reviewable) itemCache.set(id, r.reviewable);
+      return r.reviewable;
+    }
+
+    async function fetchTopic(topicId) {
+      if (topicCache.has(topicId)) return topicCache.get(topicId);
+      const r = await ajax(`/t/${topicId}.json`);
+      topicCache.set(topicId, r.title || "");
+      return r.title || "";
+    }
+
+    async function fetchUser(userId) {
+      if (!userId) return null;
+      if (userCache.has(userId)) return userCache.get(userId);
+      try {
+        const r = await ajax(`/users/${userId}.json`);
+        const name = r.user?.username || null;
+        userCache.set(userId, name);
+        return name;
+      } catch {
+        return null;
+      }
+    }
+
+    function renderCard(item, topicTitle, author, flagger, rect) {
       const tt = ensureTooltip();
 
       const type = (item.type || "Review")
@@ -73,25 +98,28 @@ export default {
         .replace(/([A-Z])/g, " $1")
         .trim();
 
-      const reasons = (item.reviewable_scores || [])
-        .map(s => (s.reason || "").replace(/_/g, " "))
-        .filter(Boolean)
-        .join(", ");
-
-      const statusMap = { 0: "pending", 1: "approved", 2: "rejected", 3: "ignored", 4: "deleted" };
+      const statusMap = {
+        0: "pending",
+        1: "approved",
+        2: "rejected",
+        3: "ignored",
+        4: "deleted",
+      };
       const status = statusMap[item.status] || String(item.status ?? "");
 
       const date = item.created_at ? new Date(item.created_at).toLocaleDateString() : "";
 
-      const title = item.topic?.title || "(no title)";
+      const rawExcerpt = item.raw ? excerpt(item.raw) : "";
 
       tt.innerHTML = `
         <div class="rhc-header">
           <span class="rhc-type">${esc(type)}</span>
           <span class="rhc-id">#${item.id}</span>
         </div>
-        <div class="rhc-title">${esc(title)}</div>
-        ${reasons ? `<div class="rhc-reason">${esc(reasons)}</div>` : ""}
+        ${topicTitle ? `<div class="rhc-title">${esc(topicTitle)}</div>` : ""}
+        ${flagger ? `<div class="rhc-row"><strong>Flagged by</strong> ${esc(flagger)}</div>` : ""}
+        ${author ? `<div class="rhc-row"><strong>Post by</strong> ${esc(author)}</div>` : ""}
+        ${rawExcerpt ? `<div class="rhc-excerpt">${esc(rawExcerpt)}</div>` : ""}
         <div class="rhc-meta">
           <span>${esc(date)}</span>
           <span>${esc(status)}</span>
@@ -115,11 +143,12 @@ export default {
 
       showTimer = setTimeout(async () => {
         try {
-          const item = await fetchReviewable(id);
-          if (item) {
-            console.log("[review-hover]", JSON.stringify(item, null, 2));
-            renderCard(item, rect);
-          }
+          const item = await fetchItem(id);
+          if (!item) return;
+
+          const [title, author, flagger] = await Promise.all([fetchTopic(item.topic_id), fetchUser(item.target_created_by_id), fetchUser(item.created_by_id)]);
+
+          renderCard(item, title, author, flagger, rect);
         } catch (err) {
           console.error("[review-hover]", err);
         }
