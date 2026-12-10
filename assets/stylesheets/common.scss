@@ -1,0 +1,55 @@
+.review-hover-card {
+    position: fixed;
+    z-index: 9999;
+    max-width: 380px;
+    padding: 12px 14px;
+    background: var(--secondary);
+    border: 1px solid var(--primary-low);
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    font-size: var(--font-down-1);
+    line-height: 1.4;
+    pointer-events: none;
+
+    .rhc-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 6px;
+    }
+
+    .rhc-type {
+        font-weight: 600;
+        font-size: var(--font-down-2);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--danger);
+    }
+
+    .rhc-id {
+        font-size: var(--font-down-2);
+        color: var(--primary-medium);
+    }
+
+    .rhc-title {
+        font-weight: 500;
+        margin-bottom: 4px;
+    }
+
+    .rhc-reason {
+        color: var(--primary-high);
+        margin-bottom: 4px;
+    }
+
+    .rhc-category {
+        margin-bottom: 4px;
+    }
+
+    .rhc-meta {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 6px;
+        color: var(--primary-medium);
+        font-size: var(--font-down-2);
+    }
+}
