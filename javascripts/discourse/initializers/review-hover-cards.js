@@ -204,7 +204,7 @@ export default {
         ${rawExcerpt ? `<div class="rhc-excerpt">${esc(rawExcerpt)}</div>` : ""}
         <div class="rhc-meta">
           <span>${esc(date)}</span>
-          <span>${esc(status)}</span>
+          <span style="color:red;font-weight:bold">${esc(status)}</span>
         </div>
       `;
 
