@@ -3,7 +3,8 @@ import { ajax } from "discourse/lib/ajax";
 const FLAG_REASONS = {
   3: "Off-Topic",
   4: "Inappropriate",
-  6: "Spam",
+  8: "Spam",
+  9: "Something else",
 };
 
 const STATUS_MAP = {
@@ -80,14 +81,15 @@ export default {
 
       const item = (await ajax(`/review/${id}.json`)).reviewable;
       if (!item) return null;
+      console.log("[review-hover] item:", JSON.stringify(item, null, 2));
 
       const [topic, postAuthor, flagger] = await Promise.all([fetchTopic(item.topic_id), fetchUser(item.target_created_by_id), fetchUser(item.created_by_id)]);
 
-      // Try to get flag reason from the post's actions_summary
       let flagReason = "";
       if (item.target_id) {
         try {
           const post = await ajax(`/posts/${item.target_id}.json`);
+          console.log("[review-hover] actions:", JSON.stringify(post.actions_summary, null, 2));
           const actedFlags = (post.actions_summary || []).filter(a => a.acted && FLAG_REASONS[a.id]);
           if (actedFlags.length) {
             flagReason = actedFlags.map(a => FLAG_REASONS[a.id]).join(", ");
@@ -114,7 +116,7 @@ export default {
     async function fetchUser(userId) {
       if (!userId) return "";
       try {
-        const r = await ajax(`/users/${userId}.json`);
+        const r = await ajax(`/users/by-id/${userId}.json`);
         return r.user?.username || "";
       } catch {
         return "";
