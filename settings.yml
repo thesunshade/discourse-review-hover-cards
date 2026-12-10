@@ -1,0 +1,7 @@
+hover_delay_ms:
+  default: 300
+  description: "Delay in ms before showing the hover card"
+
+max_excerpt_length:
+  default: 300
+  description: "Max characters of the flagged content to show in the preview"
