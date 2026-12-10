@@ -117,6 +117,7 @@ export default {
         try {
           const item = await fetchReviewable(id);
           if (item) {
+            console.log("[review-hover]", JSON.stringify(item, null, 2));
             renderCard(item, rect);
           }
         } catch (err) {
