@@ -196,7 +196,7 @@ export default {
           <span class="rhc-id">#${item.id}</span>
         </div>
         ${topic ? `<div class="rhc-title">${esc(topic)}</div>` : ""}
-        ${flagReason ? `<div class="rhc-reason">Flagged as: ${esc(flagReason)}</div>` : ""}
+        ${flagReason ? `<div class="rhc-reason">Flagged as: <span class="rhc-type">${esc(flagReason)}</span></div>` : ""}
         <div class="rhc-people">
           ${peopleRow}
           ${flagger ? `<span class="rhc-row"><strong>Flagged by:</strong> ${esc(flagger)}</span>` : ""}
@@ -204,7 +204,7 @@ export default {
         ${rawExcerpt ? `<div class="rhc-excerpt">${esc(rawExcerpt)}</div>` : ""}
         <div class="rhc-meta">
           <span>${esc(date)}</span>
-          <span style="color:red;font-weight:bold">${esc(status)}</span>
+          <span class="rhc-type">${esc(status)}</span>
         </div>
       `;
 
