@@ -15,6 +15,30 @@ const STATUS_MAP = {
   4: "deleted",
 };
 
+function getLabel(item, postNumber) {
+  const type = item.type || "Review";
+
+  if (type === "ReviewableReviewedUser") {
+    return "Flagged 👤 User";
+  }
+
+  if (type === "ReviewableQueuedPost") {
+    const noun = postNumber === 1 ? "💡 Topic" : "📄 Post";
+    return `Queued ${noun}`;
+  }
+
+  if (type === "ReviewableFlaggedPost") {
+    const noun = postNumber === 1 ? "💡 Topic" : "📄 Post";
+    return `Flagged ${noun}`;
+  }
+
+  // Fallback for any other reviewable type
+  return type
+    .replace("Reviewable", "")
+    .replace(/([A-Z])/g, " $1")
+    .trim();
+}
+
 export default {
   name: "review-hover-cards",
 
@@ -83,32 +107,59 @@ export default {
       if (!item) return null;
       console.log("[review-hover] item:", JSON.stringify(item, null, 2));
 
-      const [topic, postAuthor, flagger] = await Promise.all([fetchTopic(item.topic_id), fetchUser(item.target_created_by_id), fetchUser(item.created_by_id)]);
-
+      let topic = "";
+      let postAuthor = "";
+      let flagger = "";
       let flagReason = "";
       let postNumber = null;
+      let targetUsername = "";
 
-      if (item.target_id) {
-        try {
-          const post = await ajax(`/posts/${item.target_id}.json`);
-          postNumber = post.post_number;
-          console.log("[review-hover] post_number:", postNumber);
-          console.log("[review-hover] actions:", JSON.stringify(post.actions_summary, null, 2));
-          const actedFlags = (post.actions_summary || []).filter(a => a.acted && FLAG_REASONS[a.id]);
-          if (actedFlags.length) {
-            flagReason = actedFlags.map(a => FLAG_REASONS[a.id]).join(", ");
+      const isUserType = item.target_type === "User";
+
+      if (isUserType) {
+        // For user reviewables, target_id is the user being reviewed
+        targetUsername = await fetchUser(item.target_id);
+        flagger = await fetchUser(item.created_by_id);
+      } else {
+        // Post/topic reviewables
+        if (item.topic_id) {
+          topic = await fetchTopic(item.topic_id);
+        }
+        postAuthor = await fetchUser(item.target_created_by_id);
+        flagger = await fetchUser(item.created_by_id);
+
+        if (item.target_id) {
+          try {
+            const post = await ajax(`/posts/${item.target_id}.json`);
+            postNumber = post.post_number;
+            console.log("[review-hover] post_number:", postNumber);
+            console.log("[review-hover] actions:", JSON.stringify(post.actions_summary, null, 2));
+            const actedFlags = (post.actions_summary || []).filter(a => a.acted && FLAG_REASONS[a.id]);
+            if (actedFlags.length) {
+              flagReason = actedFlags.map(a => FLAG_REASONS[a.id]).join(", ");
+            }
+          } catch (err) {
+            console.log("[review-hover] post fetch failed:", err);
           }
-        } catch (err) {
-          console.log("[review-hover] post fetch failed:", err);
         }
       }
 
-      const data = { item, topic, postAuthor, flagger, flagReason, postNumber };
+      const data = {
+        item,
+        topic,
+        postAuthor,
+        flagger,
+        flagReason,
+        postNumber,
+        targetUsername,
+        isUserType,
+      };
       cache.set(id, data);
       return data;
     }
 
     async function fetchTopic(topicId) {
+      if (!topicId) return "";
       try {
         const r = await ajax(`/t/${topicId}.json`);
         return r.title || "";
@@ -128,19 +179,16 @@ export default {
     }
 
     function render(data, rect) {
-      const { item, topic, postAuthor, flagger, flagReason, postNumber } = data;
+      const { item, topic, postAuthor, flagger, flagReason, postNumber, targetUsername, isUserType } = data;
       const tt = ensureTooltip();
 
-      const type = (item.type || "Review")
-        .replace("Reviewable", "")
-        .replace(/([A-Z])/g, " $1")
-        .trim();
-
-      const label = postNumber === 1 ? type.replace("📄 Post", "💡 Topic") : type;
-
+      const label = getLabel(item, postNumber);
       const status = STATUS_MAP[item.status] || String(item.status ?? "");
       const date = item.created_at ? new Date(item.created_at).toLocaleDateString() : "";
-      const rawExcerpt = excerpt(item.raw);
+      const rawExcerpt = isUserType ? "" : excerpt(item.raw);
+
+      // "Post by" line differs depending on target type
+      const peopleRow = isUserType ? (targetUsername ? `<span class="rhc-row"><strong>User:</strong> ${esc(targetUsername)}</span>` : "") : `${postAuthor ? `<span class="rhc-row"><strong>Post:</strong> ${esc(postAuthor)}</span>` : ""}`;
 
       tt.innerHTML = `
         <div class="rhc-header">
@@ -150,13 +198,13 @@ export default {
         ${topic ? `<div class="rhc-title">${esc(topic)}</div>` : ""}
         ${flagReason ? `<div class="rhc-reason">Flagged as: ${esc(flagReason)}</div>` : ""}
         <div class="rhc-people">
-          ${postAuthor ? `<span class="rhc-row"><strong>Post:</strong> ${esc(postAuthor)}</span>` : ""}
+          ${peopleRow}
           ${flagger ? `<span class="rhc-row"><strong>Flagged by:</strong> ${esc(flagger)}</span>` : ""}
         </div>
         ${rawExcerpt ? `<div class="rhc-excerpt">${esc(rawExcerpt)}</div>` : ""}
         <div class="rhc-meta">
           <span>${esc(date)}</span>
-          <span><b>${esc(status)}</b></span>
+          <span>${esc(status)}</span>
         </div>
       `;
 
