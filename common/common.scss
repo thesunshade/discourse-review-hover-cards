@@ -7,7 +7,7 @@
     border: 1px solid var(--primary-low);
     border-radius: 8px;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-    font-size: var(--base-font-size);
+
     line-height: 1.4;
     pointer-events: none;
 
@@ -20,14 +20,14 @@
 
     .rhc-type {
         font-weight: 600;
-        font-size: var(--base-font-size);
+
         text-transform: uppercase;
         letter-spacing: 0.5px;
         color: var(--danger);
     }
 
     .rhc-id {
-        font-size: var(--base-font-size);
+
         color: var(--primary-medium);
     }
 
@@ -50,7 +50,7 @@
         justify-content: space-between;
         margin-top: 6px;
         color: var(--primary-medium);
-        font-size: var(--base-font-size);
+
     }
 }
 
@@ -68,7 +68,7 @@
     background: var(--primary-very-low);
     border-left: 3px solid var(--primary-low);
     border-radius: 0 4px 4px 0;
-    font-size: var(--base-font-size);
+
     color: var(--primary-high);
     max-height: 6rem;
     overflow: hidden;
@@ -81,5 +81,5 @@
 
 .review-hover-card .rhc-row {
     color: var(--primary-high);
-    font-size: var(--base-font-size);
+
 }
